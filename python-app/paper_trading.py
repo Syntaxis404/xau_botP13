@@ -123,6 +123,55 @@ except Exception as _e:
     def update_shadow_outcomes(p): return []
     _shadow_ok = False
 
+# ── Self-Learning Engine modules (all optional — bot runs fine without them) ───
+try:
+    from trade_memory import get_memory as _get_trade_memory
+    _trade_memory_ok = True
+except Exception as _e:
+    print(f"[paper_trading] trade_memory unavailable: {_e}")
+    _trade_memory_ok = False
+
+try:
+    from quality_grader import grade_trade as _grade_trade, record_grade as _record_grade
+    _quality_grader_ok = True
+except Exception as _e:
+    print(f"[paper_trading] quality_grader unavailable: {_e}")
+    _quality_grader_ok = False
+
+try:
+    from confidence_tracker import record_prediction as _record_confidence
+    _confidence_ok = True
+except Exception as _e:
+    print(f"[paper_trading] confidence_tracker unavailable: {_e}")
+    _confidence_ok = False
+
+try:
+    import adaptive_weights as _adaptive_weights
+    _adaptive_weights_ok = True
+except Exception as _e:
+    print(f"[paper_trading] adaptive_weights unavailable: {_e}")
+    _adaptive_weights_ok = False
+
+# Learning engine — run every N closed trades
+_LEARNING_INTERVAL = 10
+_closed_since_learning = 0
+
+def _run_learning_if_due() -> None:
+    """Run one learning + filter evolution cycle if the interval has passed."""
+    global _closed_since_learning
+    _closed_since_learning += 1
+    if _closed_since_learning < _LEARNING_INTERVAL:
+        return
+    _closed_since_learning = 0
+    try:
+        from learning_engine import run_learning_cycle
+        from filter_evolution import get_filter_evolution
+        ls = run_learning_cycle()
+        get_filter_evolution().evolve_from_learning(ls)
+        print("[paper_trading] Learning cycle completed")
+    except Exception as _le:
+        print(f"[paper_trading] learning_engine error: {_le}")
+
 
 # ── Paper-trade state helpers ────────────────────────────────────────────────
 
@@ -243,6 +292,58 @@ def check_open_trades(
         }
         state["closed_trades"].append(closed_trade)
 
+        # ── Self-Learning Engine: log close, grade, calibrate, update weights ──
+        try:
+            if _trade_memory_ok:
+                _mem = _get_trade_memory()
+                _sl_dist = abs(float(trade.get("entry_price", 0)) - float(trade.get("stop_loss", 0))) or 10.0
+                _tp_dist = abs(float(trade.get("entry_price", 0)) - float(trade.get("take_profit", 0))) or 20.0
+                _spread  = trade.get("spread_pts")
+                _score   = trade.get("score")
+                _quality_grade = None
+
+                if _quality_grader_ok:
+                    _gr = _grade_trade(
+                        result     = result,
+                        score      = _score,
+                        regime     = trade.get("regime", "Unknown"),
+                        strategy   = trade.get("strategy", "unknown"),
+                        session    = trade.get("session", "Unknown"),
+                        spread_pts = _spread,
+                        pnl_usd    = pnl_usd,
+                        sl_dist    = _sl_dist,
+                        tp_dist    = _tp_dist,
+                    )
+                    _quality_grade = _gr["grade"]
+                    _record_grade(_gr, context={"strategy": trade.get("strategy"), "session": trade.get("session"), "result": result})
+
+                _mem.log_closed(
+                    trade_id      = trade_id,
+                    result        = result,
+                    exit_reason   = "TP" if hit_tp else "SL",
+                    pnl_usd       = pnl_usd,
+                    pnl_pts       = pnl_pts,
+                    exit_price    = close_px,
+                    duration_min  = _holding_min,
+                    quality_grade = _quality_grade,
+                )
+
+            if _confidence_ok and trade.get("score") is not None:
+                _record_confidence(
+                    predicted_score = float(trade["score"]),
+                    actual_win      = hit_tp,
+                    strategy        = trade.get("strategy"),
+                    session         = trade.get("session"),
+                )
+
+            if _adaptive_weights_ok and trade.get("strategy"):
+                _adaptive_weights.record_result(trade["strategy"], win=hit_tp)
+
+            _run_learning_if_due()
+        except Exception as _sle:
+            print(f"[paper_trading] Self-learning hook error: {_sle}")
+        # ────────────────────────────────────────────────────────────────────────
+
         total_closed = state["wins"] + state["losses"]
         win_rate     = round(state["wins"] / total_closed * 100, 1) if total_closed else 0
         pnl_icon     = "🟢" if state["total_pnl_usd"] >= 0 else "🔴"
@@ -314,6 +415,38 @@ def open_new_trade(
 
     state["open_trades"].append(trade)
     record_trade_opened(risk_state)
+
+    # ── Self-Learning Engine: log trade opened + record prediction ─────────────
+    try:
+        if _trade_memory_ok:
+            _risk_s = risk_state or {}
+            _mem = _get_trade_memory()
+            _ema_ratio = None
+            _mem.log_opened(
+                trade_id           = trade_id,
+                symbol             = "XAUUSD",
+                mode               = "paper",
+                strategy           = selection.get("name")         if selection else None,
+                session            = session,
+                regime_info        = regime_info,
+                signal             = signal,
+                price              = price,
+                sl                 = stop_loss,
+                tp                 = take_profit,
+                lot                = lot_info.get("lot", 0.01),
+                risk_usd           = lot_info.get("risk_amount", 0.0),
+                score              = score_result.get("score") if score_result else None,
+                score_grade        = score_result.get("grade") if score_result else None,
+                trades_today       = int(_risk_s.get("trades_today", 0)),
+                consecutive_losses = int(_risk_s.get("consecutive_losses", 0)),
+                daily_pnl_before   = float(_risk_s.get("daily_pnl", 0.0)),
+                balance            = float(_risk_s.get("balance", 10000.0)),
+            )
+        if _confidence_ok and score_result and score_result.get("score") is not None:
+            pass  # confidence.record_prediction() is called only on close
+    except Exception as _sle:
+        print(f"[paper_trading] Self-learning open hook error: {_sle}")
+    # ──────────────────────────────────────────────────────────────────────────
 
     direction_icon = "🟢" if signal == "BUY" else "🔴"
     total_closed   = state["wins"] + state["losses"]

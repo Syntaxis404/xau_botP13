@@ -13,6 +13,7 @@ import aiRouter from "./ai";
 import advancedRouter from "./advanced";
 import cycleRouter from "./cycle";
 import executionLogRouter from "./execution-log";
+import learningRouter from "./learning";
 
 const router: IRouter = Router();
 
@@ -30,5 +31,6 @@ router.use(aiRouter);
 router.use(advancedRouter);
 router.use(cycleRouter);
 router.use(executionLogRouter);
+router.use(learningRouter);
 
 export default router;
