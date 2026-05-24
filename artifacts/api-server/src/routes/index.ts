@@ -12,6 +12,7 @@ import adaptiveRouter from "./adaptive";
 import aiRouter from "./ai";
 import advancedRouter from "./advanced";
 import cycleRouter from "./cycle";
+import executionLogRouter from "./execution-log";
 
 const router: IRouter = Router();
 
@@ -28,5 +29,6 @@ router.use(adaptiveRouter);
 router.use(aiRouter);
 router.use(advancedRouter);
 router.use(cycleRouter);
+router.use(executionLogRouter);
 
 export default router;
