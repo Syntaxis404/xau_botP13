@@ -1,0 +1,35 @@
+[
+  {
+    "ts": "2026-05-24T18:33:40Z",
+    "ts_epoch": 1779647620.776662,
+    "event_type": "risk_blocked",
+    "level": "warning",
+    "title": "Risk protection active",
+    "detail": "Market closed (weekend)",
+    "data": {
+      "reason": "Market closed (weekend)"
+    }
+  },
+  {
+    "ts": "2026-05-24T18:38:40Z",
+    "ts_epoch": 1779647920.607725,
+    "event_type": "risk_blocked",
+    "level": "warning",
+    "title": "Risk protection active",
+    "detail": "Market closed (weekend)",
+    "data": {
+      "reason": "Market closed (weekend)"
+    }
+  },
+  {
+    "ts": "2026-05-24T18:43:40Z",
+    "ts_epoch": 1779648220.700564,
+    "event_type": "risk_blocked",
+    "level": "warning",
+    "title": "Risk protection active",
+    "detail": "Market closed (weekend)",
+    "data": {
+      "reason": "Market closed (weekend)"
+    }
+  }
+]
